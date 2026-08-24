@@ -4,6 +4,11 @@
 The report uses the run start timestamp plus filesystem mtimes of canonical
 handoff files. It is not an LLM estimate. The goal is operational visibility:
 which stage actually consumed wall time in a completed/near-completed summary.
+
+Semantic stages end on the artifact that actually records completion of that
+semantic work: PLAN on the immutable plan lock and ACADEMIC_REVIEW on the bound
+review file. This avoids misleading near-zero review timings caused by using a
+later final-copy artifact as the review milestone.
 """
 from __future__ import annotations
 
@@ -14,11 +19,11 @@ from pathlib import Path
 from typing import Any
 
 MILESTONES = (
-    ("PLAN", "02-plan.json"),
+    ("PLAN", "02-plan-lock.json"),
     ("VISUAL_BUILD", "02-visual-build.json"),
     ("DRAFT", "03-draft.md"),
     ("HUMANIZE", "04-humanized.md"),
-    ("ACADEMIC_REVIEW", "__accepted__"),
+    ("ACADEMIC_REVIEW", "__review__"),
     ("RENDER", "09-rendered.html"),
     ("INTEGRITY", "10-integrity.json"),
     ("BROWSER_AUDIT", "visual-audit/audit.json"),
@@ -31,8 +36,9 @@ def _parse_iso(value: str) -> float:
     return datetime.fromisoformat(text).timestamp()
 
 
-def _accepted(run: Path) -> Path | None:
-    for name in ("08-final.md", "06-final.md"):
+def _review(run: Path) -> Path | None:
+    # Slot 2 supersedes slot 1 only when a repair review actually exists.
+    for name in ("07-review.json", "05-review.json"):
         path = run / name
         if path.is_file():
             return path
@@ -59,7 +65,7 @@ def build_report(run: Path) -> dict[str, Any]:
     issues: list[str] = []
 
     for name, rel in MILESTONES:
-        path = _accepted(run) if rel == "__accepted__" else run / rel
+        path = _review(run) if rel == "__review__" else run / rel
         if path is None or not path.is_file():
             issues.append(f"missing-milestone:{name}")
             continue
@@ -77,10 +83,11 @@ def build_report(run: Path) -> dict[str, Any]:
     total_end = previous
     total = max(0.0, total_end - start)
     return {
-        "version": 1,
+        "version": 2,
         "ok": not issues,
         "run": str(run),
         "started_at": datetime.fromtimestamp(start, timezone.utc).isoformat(),
+        "timing_basis": "manifest-start + canonical handoff mtimes",
         "stages": stages,
         "total_seconds": round(total, 3),
         "total_display": _fmt(total),
@@ -96,7 +103,7 @@ def main() -> int:
     try:
         report = build_report(Path(args.run).resolve())
     except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
-        report = {"version": 1, "ok": False, "issues": [f"runtime-report-error:{exc}"]}
+        report = {"version": 2, "ok": False, "issues": [f"runtime-report-error:{exc}"]}
     out = Path(args.write).resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
