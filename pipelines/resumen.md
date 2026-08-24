@@ -43,7 +43,7 @@ Implementation map:
 - source/preserve visual treatments are invalid in `/resumen`; source figures are evidence/provenance only.
 
 ## AUTHORITATIVE RUNTIME GUARD
-For `/resumen`, `scripts/resumen_guard.py` is authoritative for environment preflight, plan validation/lock, bounded provider fallback, candidate render and review binding. `scripts/sketch_geometry.py` is authoritative for deterministic V1 spacing/collision checks. `scripts/resumen_visual_build.py` is the unit-scoped visual materialization entrypoint. `scripts/resumen_finalize.py` is authoritative for finish/status.
+For `/resumen`, `scripts/resumen_guard.py` is authoritative for environment preflight, plan validation/lock, bounded provider fallback, candidate render and review binding. `scripts/sketch_geometry.py` is authoritative for deterministic V1 spacing/collision checks. `scripts/summary_depth_guard.py` is authoritative for the cheap pre-lock depth contract. `scripts/resumen_visual_build.py` is the unit-scoped visual materialization entrypoint. `scripts/resumen_finalize.py` is authoritative for finish/status.
 
 Correctness must not depend on agent obedience.
 
@@ -60,6 +60,8 @@ A published candidate may exist while the run is failed. Only guarded `effective
 
 ## DEPTH + RUNTIME
 `resumen` is the single public long-form study-document action. Default depth is `standard`; explicit `detallado`, `profundo`, former “guía”, or equivalent wording selects `detailed`. Record `depth: "standard"|"detailed"` in `02-plan.json`. The published artifact remains the unit's canonical `resumen`; detailed mode changes depth, not the public artifact type.
+
+Depth is planned, not inferred from word count. Each `concept_order` section declares `core_concepts` as a subset of its `concepts`; core concepts receive real teaching depth according to `rules/pedagogy/concept-ordering.md`, while supporting concepts remain understandable in context. Do not inflate prose to satisfy depth.
 
 A standard run should normally take about 10–20 minutes; 30 minutes is a warning and 60+ minutes is a product/runtime failure. Never weaken pedagogy to save runtime.
 
@@ -80,11 +82,13 @@ Missing Cloudflare credentials are a visible, non-blocking warning: text and det
 
 The run fingerprints canonical inputs (`source_sha256`/canonical hashes) and the engine. Publication later records `published_sha256` so source and published identities remain auditable.
 
-### 3. PLAN + GEOMETRY VALIDATE + LOCK
+### 3. PLAN + DEPTH + GEOMETRY VALIDATE + LOCK
 Write `<run-dir>/02-plan.json` once.
 
 Requirements:
 - assign **every canonical concept** in `concept_order`;
+- each `concept_order` section declares `core_concepts`, always a subset of that section's `concepts`;
+- choose core concepts by learning importance, canonical teaching/assessment signals and traps, not by an arbitrary word budget;
 - include **every observed topic** in `topic_coverage`;
 - `unassigned_concepts` must be empty;
 - decide `visual_required`, `visual_helpful` or `visual_not_needed` for major concepts;
@@ -93,7 +97,13 @@ Requirements:
 - diagrams use schema-1 specs under `<run-dir>/02-sketches/`;
 - physical-recognition candidates are recorded in one compact `physical_recognition_review` during this PLAN pass.
 
-Before locking, run the deterministic geometry gate:
+Before locking, run the deterministic depth gate:
+
+`python scripts/venv_exec.py scripts/summary_depth_guard.py --run <run-dir> --write <run-dir>/02-depth-contract.json`
+
+It rejects breadth-only plans, requires high-signal canonical concepts to be core and requires enough deep anchors for the size/topic count of the unit. It performs no LLM, provider or vision call. Fix only the run-local plan and rerun until `ok: true`.
+
+Then run the deterministic geometry gate:
 
 `python scripts/venv_exec.py scripts/sketch_geometry.py validate-plan --run <run-dir>`
 
@@ -103,7 +113,7 @@ Then lock exactly once:
 
 `python scripts/venv_exec.py scripts/resumen_guard.py validate-plan --run <run-dir>`
 
-This validates canonical coverage + hybrid schemas and writes `02-plan-lock.json`. After lock, arbitrary plan/spec edits are rejected.
+This validates canonical coverage + hybrid schemas and writes `02-plan-lock.json`. After lock, arbitrary plan/spec edits are rejected. The guarded visual build rechecks the depth contract mechanically before materialization so skipping the pre-lock gate cannot silently publish a breadth-only plan.
 
 ### 4. FIDELITY LEDGER
 
@@ -113,7 +123,7 @@ This validates canonical coverage + hybrid schemas and writes `02-plan-lock.json
 
 `python scripts/venv_exec.py scripts/resumen_visual_build.py --run <run-dir>`
 
-This entrypoint scopes registration to the active unit only, preserves figure-registry root metadata, re-applies the exact deterministic geometry constraints used by preflight, and allows only planned derived additions. It must not rewrite figure registries belonging to other units.
+This entrypoint scopes registration to the active unit only, preserves figure-registry root metadata, re-applies the exact deterministic geometry constraints used by preflight, rechecks the depth contract, and allows only planned derived additions. It must not rewrite figure registries belonging to other units.
 
 If and only if the build reports an unavailable optional illustration, the sole allowed post-lock mutation is:
 
@@ -122,7 +132,7 @@ If and only if the build reports an unavailable optional illustration, the sole 
 Then rerun the unit-scoped guarded build once. The fallback command itself edits the narrow allowed fields and updates the lock. Do not edit the plan manually. Stop on deterministic diagram, geometry, registry, collision or engine failure.
 
 ### 6. DRAFT
-Write `03-draft.md` only after `02-visual-build.json -> ok: true`. Use canonical knowledge, fidelity constraints and the exact derived assets returned by the build. Generated illustrations are recognition support, never exact evidence.
+Write `03-draft.md` only after `02-visual-build.json -> ok: true`. Use canonical knowledge, fidelity constraints and the exact derived assets returned by the build. Teach planned core concepts with the depth declared by the pedagogy rules; do not treat complete concept coverage as sufficient depth. Generated illustrations are recognition support, never exact evidence.
 
 ### 7. HUMANIZE + FIDELITY GUARD
 Humanize to `04-humanized.md`, then run:
@@ -155,6 +165,8 @@ or, when isolation is unavailable:
   "independent": false
 }
 ```
+
+The existing review also applies the planned core-concept depth rubric; this is not an additional review pass.
 
 Validate:
 
