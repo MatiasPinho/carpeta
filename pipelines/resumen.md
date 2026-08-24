@@ -43,7 +43,7 @@ Implementation map:
 - source/preserve visual treatments are invalid in `/resumen`; source figures are evidence/provenance only.
 
 ## AUTHORITATIVE RUNTIME GUARD
-For `/resumen`, `scripts/resumen_guard.py` is authoritative for environment preflight, plan validation/lock, bounded provider fallback, candidate render and review binding. `scripts/sketch_geometry.py` is authoritative for deterministic V1 spacing/collision checks. `scripts/summary_depth_guard.py` is authoritative for the cheap pre-lock depth contract. `scripts/resumen_visual_build.py` is the unit-scoped visual materialization entrypoint. `scripts/resumen_finalize.py` is authoritative for finish/status.
+For `/resumen`, `scripts/resumen_guard.py` is authoritative for environment preflight, plan validation/lock, bounded provider fallback, candidate render and review binding. `scripts/summary_plan_prepare.py` owns cheap pre-lock mechanical normalization + depth validation, `scripts/sketch_geometry.py` owns deterministic V1 spacing/collision checks, `scripts/resumen_visual_build.py` is the unit-scoped visual materialization entrypoint, and `scripts/resumen_finalize.py` is authoritative for finish/status.
 
 Correctness must not depend on agent obedience.
 
@@ -82,7 +82,7 @@ Missing Cloudflare credentials are a visible, non-blocking warning: text and det
 
 The run fingerprints canonical inputs (`source_sha256`/canonical hashes) and the engine. Publication later records `published_sha256` so source and published identities remain auditable.
 
-### 3. PLAN + DEPTH + GEOMETRY VALIDATE + LOCK
+### 3. PLAN + PREPARE + GEOMETRY VALIDATE + LOCK
 Write `<run-dir>/02-plan.json` once.
 
 Requirements:
@@ -97,11 +97,11 @@ Requirements:
 - diagrams use schema-1 specs under `<run-dir>/02-sketches/`;
 - physical-recognition candidates are recorded in one compact `physical_recognition_review` during this PLAN pass.
 
-Before locking, run the deterministic depth gate:
+Before locking, run one cheap deterministic plan-preparation gate:
 
-`python scripts/venv_exec.py scripts/summary_depth_guard.py --run <run-dir> --write <run-dir>/02-depth-contract.json`
+`python scripts/venv_exec.py scripts/summary_plan_prepare.py --run <run-dir> --write <run-dir>/02-plan-prepare.json`
 
-It rejects breadth-only plans, requires high-signal canonical concepts to be core and requires enough deep anchors for the size/topic count of the unit. It performs no LLM, provider or vision call. Fix only the run-local plan and rerun until `ok: true`.
+It performs no LLM, provider or vision call. It only unions child sketch `based_on` references into the sketch/visual top-level provenance (removing redundant copy-work from the model) and runs the depth contract, writing `<run-dir>/02-depth-contract.json`. It rejects breadth-only plans, requires high-signal canonical concepts to be core and requires enough deep anchors for the unit. Fix only the run-local plan/spec and rerun until `ok: true`.
 
 Then run the deterministic geometry gate:
 
@@ -113,7 +113,7 @@ Then lock exactly once:
 
 `python scripts/venv_exec.py scripts/resumen_guard.py validate-plan --run <run-dir>`
 
-This validates canonical coverage + hybrid schemas and writes `02-plan-lock.json`. After lock, arbitrary plan/spec edits are rejected. The guarded visual build rechecks the depth contract mechanically before materialization so skipping the pre-lock gate cannot silently publish a breadth-only plan.
+This validates canonical coverage + hybrid schemas and writes `02-plan-lock.json`. After lock, arbitrary plan/spec edits are rejected. The guarded visual build rechecks the depth contract mechanically before materialization so skipping the pre-lock preparation cannot silently publish a breadth-only plan.
 
 ### 4. FIDELITY LEDGER
 
