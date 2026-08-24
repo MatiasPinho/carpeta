@@ -5,10 +5,9 @@ The report uses the run start timestamp plus filesystem mtimes of canonical
 handoff files. It is not an LLM estimate. The goal is operational visibility:
 which stage actually consumed wall time in a completed/near-completed summary.
 
-Semantic stages end on the artifact that actually records completion of that
-semantic work: PLAN on the immutable plan lock and ACADEMIC_REVIEW on the bound
-review file. This avoids misleading near-zero review timings caused by using a
-later final-copy artifact as the review milestone.
+Current runs end PLAN on the immutable plan lock and ACADEMIC_REVIEW on the
+bound review file. Historical runs fall back to the old plan/final milestones so
+past artifacts remain measurable without weakening the current timing contract.
 """
 from __future__ import annotations
 
@@ -19,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 MILESTONES = (
-    ("PLAN", "02-plan-lock.json"),
+    ("PLAN", "__plan__"),
     ("VISUAL_BUILD", "02-visual-build.json"),
     ("DRAFT", "03-draft.md"),
     ("HUMANIZE", "04-humanized.md"),
@@ -36,13 +35,21 @@ def _parse_iso(value: str) -> float:
     return datetime.fromisoformat(text).timestamp()
 
 
-def _review(run: Path) -> Path | None:
-    # Slot 2 supersedes slot 1 only when a repair review actually exists.
-    for name in ("07-review.json", "05-review.json"):
+def _first_existing(run: Path, names: tuple[str, ...]) -> Path | None:
+    for name in names:
         path = run / name
         if path.is_file():
             return path
     return None
+
+
+def _plan(run: Path) -> Path | None:
+    return _first_existing(run, ("02-plan-lock.json", "02-plan.json"))
+
+
+def _review(run: Path) -> Path | None:
+    # Prefer the bound review handoff. Old runs may only have the accepted final.
+    return _first_existing(run, ("07-review.json", "05-review.json", "08-final.md", "06-final.md"))
 
 
 def _fmt(seconds: float) -> str:
@@ -65,7 +72,12 @@ def build_report(run: Path) -> dict[str, Any]:
     issues: list[str] = []
 
     for name, rel in MILESTONES:
-        path = _review(run) if rel == "__review__" else run / rel
+        if rel == "__plan__":
+            path = _plan(run)
+        elif rel == "__review__":
+            path = _review(run)
+        else:
+            path = run / rel
         if path is None or not path.is_file():
             issues.append(f"missing-milestone:{name}")
             continue
