@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT))
 from study import resolve_course  # noqa: E402
 from scripts.figure_assets import load_registry, registry_issues  # noqa: E402
 from scripts.course_layout import has_unit_layout, unit_root  # noqa: E402
-from scripts.render_study import validate_caption_comments, validate_images  # noqa: E402
+from scripts.render_study import validate_caption_comments  # noqa: E402
 from scripts.unit_identity import record_unit_id, resolve_unit  # noqa: E402
 from scripts.visual_plan import artifact_usage_issues as legacy_artifact_usage_issues  # noqa: E402
 from scripts.visual_plan_hybrid import artifact_usage_issues as hybrid_artifact_usage_issues  # noqa: E402
@@ -33,13 +33,42 @@ def safe_file(value: str, *, must_exist: bool = True) -> Path:
     return path
 
 
-def markdown_images(md_path: Path, text: str) -> list[tuple[str, Path | None]]:
+def resolve_markdown_image(md_path: Path, src: str, *, unit_base: Path | None = None) -> Path:
+    """Resolve a local Markdown image with the same unit fallback as resumen_guard render."""
+    direct = (md_path.parent / src).resolve()
+    if direct.is_file() or unit_base is None:
+        return direct
+    base = unit_base.resolve()
+    candidate = (base / src).resolve()
+    if candidate.is_relative_to(base) and candidate.is_file():
+        return candidate
+    return direct
+
+
+def validate_markdown_images(md_path: Path, text: str, *, unit_base: Path | None = None) -> list[str]:
+    issues: list[str] = []
+    for alt, src in re.findall(r"!\[([^\]]*)\]\(([^)\s]+)", text):
+        if not alt.strip():
+            issues.append(f"image-missing-alt:{src}")
+        if re.match(r"^[a-z]+://", src) or src.startswith("data:"):
+            continue
+        if not resolve_markdown_image(md_path, src, unit_base=unit_base).is_file():
+            issues.append(f"image-missing:{src}")
+    return issues
+
+
+def markdown_images(
+    md_path: Path,
+    text: str,
+    *,
+    unit_base: Path | None = None,
+) -> list[tuple[str, Path | None]]:
     rows: list[tuple[str, Path | None]] = []
     for _alt, src in re.findall(r"!\[([^\]]*)\]\(([^)\s]+)", text):
         if re.match(r"^[a-z]+://", src) or src.startswith("data:"):
             rows.append((src, None))
         else:
-            rows.append((src, (md_path.parent / src).resolve()))
+            rows.append((src, resolve_markdown_image(md_path, src, unit_base=unit_base)))
     return rows
 
 
@@ -92,11 +121,15 @@ def check(
     issues: list[str] = []
     md_text = md_path.read_text(encoding="utf-8")
     html_text = html_path.read_text(encoding="utf-8")
+    resolved = resolve_unit(course, scope)
+    unit_id = resolved.get("unit_id", "")
+    asset_base = unit_root(course, unit_id) if unit_id and has_unit_layout(course) else course
+
     if not md_text.strip():
         issues.append("markdown-empty")
     if not html_text.strip():
         issues.append("html-empty")
-    issues.extend(validate_images(md_path, md_text))
+    issues.extend(validate_markdown_images(md_path, md_text, unit_base=asset_base))
     issues.extend(validate_caption_comments(md_text))
     issues.extend(html_image_issues(html_path, html_text))
 
@@ -109,15 +142,12 @@ def check(
         if isinstance(item, dict) and item.get("asset"):
             by_asset.setdefault((record_unit_id(course, item), str(item["asset"])), []).append((key, item))
 
-    resolved = resolve_unit(course, scope)
-    unit_id = resolved.get("unit_id", "")
     scoped = {
         key: item for key, item in figures.items()
         if isinstance(item, dict) and unit_id and record_unit_id(course, item) == unit_id
     }
     used_registered: set[str] = set()
-    asset_base = unit_root(course, unit_id) if unit_id and has_unit_layout(course) else course
-    for src, target in markdown_images(md_path, md_text):
+    for src, target in markdown_images(md_path, md_text, unit_base=asset_base):
         if target is None:
             continue
         try:
