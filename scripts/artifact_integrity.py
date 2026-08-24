@@ -57,6 +57,11 @@ def validate_markdown_images(md_path: Path, text: str, *, unit_base: Path | None
     return issues
 
 
+def validate_images(md_path: Path, text: str, *, unit_base: Path | None = None) -> list[str]:
+    """Compatibility name for callers/tests; uses the current unit-aware resolver."""
+    return validate_markdown_images(md_path, text, unit_base=unit_base)
+
+
 def markdown_images(
     md_path: Path,
     text: str,
@@ -129,7 +134,7 @@ def check(
         issues.append("markdown-empty")
     if not html_text.strip():
         issues.append("html-empty")
-    issues.extend(validate_markdown_images(md_path, md_text, unit_base=asset_base))
+    issues.extend(validate_images(md_path, md_text, unit_base=asset_base))
     issues.extend(validate_caption_comments(md_text))
     issues.extend(html_image_issues(html_path, html_text))
 
