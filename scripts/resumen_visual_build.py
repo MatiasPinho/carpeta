@@ -26,6 +26,7 @@ from scripts import (  # noqa: E402
     illustration_figure,
     resumen_guard,
     sketch_geometry,
+    summary_depth_guard,
     visual_plan_hybrid,
 )
 from scripts.unit_identity import record_unit_id  # noqa: E402
@@ -38,6 +39,13 @@ def main() -> int:
 
     try:
         run = resumen_guard._run(args.run)
+        depth_report = summary_depth_guard.validate(run)
+        resumen_guard.save(run / "02-depth-contract.json", depth_report)
+        if depth_report.get("ok") is not True:
+            raise resumen_guard.GuardError(
+                "summary depth contract failed: " + ", ".join(depth_report.get("issues", []))
+            )
+
         course, unit_id, _base = resumen_guard._context(run)
         figures_path = resumen_guard._figure_registry_path(run)
         before = resumen_guard.load(figures_path, {})
@@ -93,7 +101,7 @@ def main() -> int:
             illustration_figure.save_registry = original_illustration_save  # type: ignore[assignment]
             visual_plan_hybrid.generate_and_register = original_diagram_generate  # type: ignore[assignment]
         return 0
-    except (resumen_guard.GuardError, sketch_geometry.GeometryError) as exc:
+    except (resumen_guard.GuardError, sketch_geometry.GeometryError, summary_depth_guard.DepthContractError) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False, indent=2))
         return 1
 
