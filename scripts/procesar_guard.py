@@ -22,7 +22,7 @@ if str(ROOT) not in sys.path:
 
 from study import resolve_course  # noqa: E402
 from scripts import topic_catalog  # noqa: E402
-from scripts.course_layout import canonical_unit_id, registry_path, save_registry  # noqa: E402
+from scripts.course_layout import LayoutError, canonical_unit_id, registry_path, save_registry  # noqa: E402
 
 
 class ProcesarGuardError(RuntimeError):
@@ -185,7 +185,10 @@ def apply_unit(course: Path, unit: str, proposal_path: Path) -> dict[str, Any]:
     receipt_path = concepts_path.parents[1] / ".study" / "last-procesar-apply.json"
     receipt_path.parent.mkdir(parents=True, exist_ok=True)
     receipt_path.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    receipt["receipt"] = receipt_path.relative_to(ROOT).as_posix()
+    try:
+        receipt["receipt"] = receipt_path.relative_to(ROOT).as_posix()
+    except ValueError:
+        receipt["receipt"] = str(receipt_path)
     return receipt
 
 
@@ -219,7 +222,7 @@ def main() -> int:
             }
         else:
             report = apply_unit(course, args.unit, proposal_path)
-    except (ProcesarGuardError, topic_catalog.TopicCatalogError, OSError, ValueError) as exc:
+    except (ProcesarGuardError, topic_catalog.TopicCatalogError, LayoutError, OSError, ValueError) as exc:
         report = {"version": 1, "ok": False, "error": str(exc)}
 
     print(json.dumps(report, ensure_ascii=False, indent=2))
